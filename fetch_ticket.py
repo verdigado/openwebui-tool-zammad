@@ -7,14 +7,11 @@ import html
 import os
 import re
 import requests
-from pydantic import Field
-
-ZAMMAD_URL = "https://zammad.example.com"
-ZAMMAD_API_KEY = ""
+from pydantic import BaseModel, Field
 
 
-def _headers() -> dict:
-    token = ZAMMAD_API_KEY or os.getenv("ZAMMAD_API_KEY")
+def _headers(api_key: str) -> dict:
+    token = api_key or os.getenv("ZAMMAD_API_KEY")
     if not token:
         return {}
     return {
@@ -40,8 +37,18 @@ def _html_to_text(content_html: str) -> str:
 
 
 class Tools:
+    class Valves(BaseModel):
+        ZAMMAD_URL: str = Field(
+            default="https://zammad.example.com",
+            description="Base URL of the Zammad instance, e.g. https://zammad.example.com",
+        )
+        ZAMMAD_API_KEY: str = Field(
+            default="",
+            description="Zammad API access token. Falls back to the ZAMMAD_API_KEY environment variable if empty.",
+        )
+
     def __init__(self):
-        pass
+        self.valves = self.Valves()
 
     def fetch_zammad_ticket(
         self,
@@ -55,13 +62,14 @@ class Tools:
         Fetch a Zammad ticket by ID and return its metadata together with the
         ticket's articles converted to Markdown-like plain text.
         """
-        headers = _headers()
+        headers = _headers(self.valves.ZAMMAD_API_KEY)
+        base_url = self.valves.ZAMMAD_URL.rstrip("/")
         if not headers:
             return "Error: no Zammad API token configured."
 
         try:
             resp = requests.get(
-                f"{ZAMMAD_URL}/api/v1/tickets/{ticket_id}",
+                f"{base_url}/api/v1/tickets/{ticket_id}",
                 headers=headers,
                 params={"expand": "true"},
                 timeout=15,
@@ -77,7 +85,7 @@ class Tools:
             return f"Error fetching ticket {ticket_id}: HTTP {resp.status_code}"
 
         t = resp.json()
-        link = f"{ZAMMAD_URL}/#ticket/zoom/{t.get('id')}"
+        link = f"{base_url}/#ticket/zoom/{t.get('id')}"
         lines = [
             f"# Ticket #{t.get('number', '?')}: {t.get('title') or '(no title)'}",
             f"Source: {link}",
@@ -96,7 +104,7 @@ class Tools:
 
         try:
             ar = requests.get(
-                f"{ZAMMAD_URL}/api/v1/ticket_articles/by_ticket/{ticket_id}",
+                f"{base_url}/api/v1/ticket_articles/by_ticket/{ticket_id}",
                 headers=headers,
                 params={"expand": "true"},
                 timeout=15,

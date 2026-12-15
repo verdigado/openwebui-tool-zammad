@@ -10,9 +10,7 @@ from html.parser import HTMLParser
 from urllib.parse import urlparse
 
 import requests
-
-ZAMMAD_URL = "https://zammad.example.com"
-ZAMMAD_API_KEY = ""
+from pydantic import BaseModel, Field
 
 ALLOWED_LINK_SCHEMES = ("http", "https", "mailto")
 LIST_TAGS = ("ul", "ol")
@@ -20,8 +18,8 @@ DROP_CONTENT_TAGS = ("script", "style", "head", "title", "iframe", "object", "te
 URL_LIKE = re.compile(r"[a-z][a-z0-9+.-]*:|www\.|@|\b[\w-]+(\.[\w-]+)+\b", re.I)
 
 
-def _headers() -> dict:
-    token = ZAMMAD_API_KEY or os.getenv("ZAMMAD_API_KEY")
+def _headers(api_key: str) -> dict:
+    token = api_key or os.getenv("ZAMMAD_API_KEY")
     if not token:
         return {}
     return {
@@ -142,8 +140,18 @@ def sanitize_note_body(body: str) -> str:
 
 
 class Tools:
+    class Valves(BaseModel):
+        ZAMMAD_URL: str = Field(
+            default="https://zammad.example.com",
+            description="Base URL of the Zammad instance, e.g. https://zammad.example.com",
+        )
+        ZAMMAD_API_KEY: str = Field(
+            default="",
+            description="Zammad API access token. Falls back to the ZAMMAD_API_KEY environment variable if empty.",
+        )
+
     def __init__(self):
-        pass
+        self.valves = self.Valves()
 
     def create_zammad_internal_note(
         self,
@@ -158,7 +166,8 @@ class Tools:
         :param body: The text of the internal note. Plain text; the only allowed HTML is lists (<ul>, <ol>, <li>) and links (<a href="...">). Link text is always replaced by the link URL.
         :param subject: Optional subject line for the note.
         """
-        headers = _headers()
+        headers = _headers(self.valves.ZAMMAD_API_KEY)
+        base_url = self.valves.ZAMMAD_URL.rstrip("/")
         if not headers:
             return "Error: no Zammad API token configured."
 
@@ -179,7 +188,7 @@ class Tools:
 
         try:
             resp = requests.post(
-                f"{ZAMMAD_URL}/api/v1/ticket_articles",
+                f"{base_url}/api/v1/ticket_articles",
                 headers=headers,
                 json=payload,
                 timeout=15,
@@ -203,5 +212,5 @@ class Tools:
             )
 
         article_id = data.get("id", "?")
-        link = f"{ZAMMAD_URL}/#ticket/zoom/{ticket_id}/{article_id}"
+        link = f"{base_url}/#ticket/zoom/{ticket_id}/{article_id}"
         return f"Internal note created on ticket {ticket_id} (article ID {article_id}): {link}"

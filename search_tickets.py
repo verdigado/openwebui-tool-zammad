@@ -5,14 +5,11 @@ description: Search tickets in a Zammad instance via the REST API and return mat
 
 import os
 import requests
-from pydantic import Field
-
-ZAMMAD_URL = "https://zammad.example.com"
-ZAMMAD_API_KEY = ""
+from pydantic import BaseModel, Field
 
 
-def _headers() -> dict:
-    token = ZAMMAD_API_KEY or os.getenv("ZAMMAD_API_KEY")
+def _headers(api_key: str) -> dict:
+    token = api_key or os.getenv("ZAMMAD_API_KEY")
     if not token:
         return {}
     return {
@@ -22,8 +19,18 @@ def _headers() -> dict:
 
 
 class Tools:
+    class Valves(BaseModel):
+        ZAMMAD_URL: str = Field(
+            default="https://zammad.example.com",
+            description="Base URL of the Zammad instance, e.g. https://zammad.example.com",
+        )
+        ZAMMAD_API_KEY: str = Field(
+            default="",
+            description="Zammad API access token. Falls back to the ZAMMAD_API_KEY environment variable if empty.",
+        )
+
     def __init__(self):
-        pass
+        self.valves = self.Valves()
 
     def search_zammad_tickets(
         self,
@@ -40,12 +47,13 @@ class Tools:
         Search the configured Zammad for the given query and return a list of
         matching tickets with their key metadata.
         """
-        headers = _headers()
+        headers = _headers(self.valves.ZAMMAD_API_KEY)
+        base_url = self.valves.ZAMMAD_URL.rstrip("/")
         if not headers:
             return "Error: no Zammad API token configured."
 
         limit = max(1, min(int(limit), 100))
-        url = f"{ZAMMAD_URL}/api/v1/tickets/search"
+        url = f"{base_url}/api/v1/tickets/search"
         params = {"query": query, "limit": limit, "expand": "true"}
 
         try:
@@ -74,7 +82,7 @@ class Tools:
             owner = t.get("owner", "?")
             customer = t.get("customer", "?")
             updated = t.get("updated_at", "?")
-            link = f"{ZAMMAD_URL}/#ticket/zoom/{tid}"
+            link = f"{base_url}/#ticket/zoom/{tid}"
             lines.append(f"- #{number} (ID {tid}) — {title}: {link}")
             lines.append(
                 f"  state: {state} | priority: {priority} | group: {group}"

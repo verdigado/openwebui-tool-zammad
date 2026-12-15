@@ -6,13 +6,11 @@ description: Create a shared draft answer for a Zammad ticket via the REST API s
 import os
 import uuid
 import requests
-
-ZAMMAD_URL = "https://zammad.example.com"
-ZAMMAD_API_KEY = ""
+from pydantic import BaseModel, Field
 
 
-def _headers() -> dict:
-    token = ZAMMAD_API_KEY or os.getenv("ZAMMAD_API_KEY")
+def _headers(api_key: str) -> dict:
+    token = api_key or os.getenv("ZAMMAD_API_KEY")
     if not token:
         return {}
     return {
@@ -23,8 +21,18 @@ def _headers() -> dict:
 
 
 class Tools:
+    class Valves(BaseModel):
+        ZAMMAD_URL: str = Field(
+            default="https://zammad.example.com",
+            description="Base URL of the Zammad instance, e.g. https://zammad.example.com",
+        )
+        ZAMMAD_API_KEY: str = Field(
+            default="",
+            description="Zammad API access token. Falls back to the ZAMMAD_API_KEY environment variable if empty.",
+        )
+
     def __init__(self):
-        pass
+        self.valves = self.Valves()
 
     def create_zammad_draft(
         self,
@@ -45,7 +53,8 @@ class Tools:
         :param to: Optional recipient address for an email draft answer.
         :param internal: Whether the drafted article is internal (agent-only). Defaults to false so the draft is a customer-facing reply.
         """
-        headers = _headers()
+        headers = _headers(self.valves.ZAMMAD_API_KEY)
+        base_url = self.valves.ZAMMAD_URL.rstrip("/")
         if not headers:
             return "Error: no Zammad API token configured."
 
@@ -73,7 +82,7 @@ class Tools:
 
         try:
             resp = requests.put(
-                f"{ZAMMAD_URL}/api/v1/tickets/{ticket_id}/shared_draft",
+                f"{base_url}/api/v1/tickets/{ticket_id}/shared_draft",
                 headers=headers,
                 json=payload,
                 timeout=15,
@@ -90,7 +99,7 @@ class Tools:
 
         data = resp.json()
         draft_id = data.get("shared_draft_id", "?")
-        link = f"{ZAMMAD_URL}/#ticket/zoom/{ticket_id}"
+        link = f"{base_url}/#ticket/zoom/{ticket_id}"
         return (
             f"Shared draft answer created on ticket {ticket_id} "
             f"(draft ID {draft_id}, type {article_type}): {link}"
